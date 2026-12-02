@@ -1,0 +1,45 @@
+# Spectacle-mounted monocular close-up eye camera configuration (P-1-Arch.md)
+# Pure classical CV pipeline: no full-face MediaPipe required; 60-120 FPS capable.
+
+[camera]
+source = 0
+backend = "v4l2"
+pixel_format = "GREY"
+width = 320
+height = 240
+fps = 90.0
+acquisition_fps = 0.0
+buffer_size = 1
+monochrome = true
+
+[processing]
+mode = "wearable_monocular"
+width = 320
+height = 240
+target_fps = 60.0
+refine_on_full_res = false
+pupil_backend = "classical_only"
+glint_suppression = true
+kernel_accelerator = "auto"
+
+[gaze]
+head_pose_compensation = false
+neutral_offset_u = 0.0
+neutral_offset_v = 0.0
+filter_type = "one_euro"
+one_euro_min_cutoff = 1.5
+one_euro_beta = 0.05
+
+[events]
+ear_close_ratio = 0.62
+ear_open_ratio = 0.76
+ear_abs_close = 0.16
+ear_abs_open = 0.20
+
+[transport]
+udp_host = "127.0.0.1"
+udp_port = 5555
+
+[display]
+show_preview = false
+mirror_preview = false

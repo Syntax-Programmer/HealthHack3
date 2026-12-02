@@ -1,0 +1,74 @@
+# Default configuration for laptop development hardware:
+#   HP True Vision FHD (/dev/video0), MJPG, 640x480 (~19.8 FPS measured, 30 FPS requested)
+
+[camera]
+source = 0
+backend = "v4l2"
+pixel_format = "MJPG"
+width = 640
+height = 480
+fps = 30.0
+acquisition_fps = 0.0   # 0 = publish every captured frame immediately
+buffer_size = 1
+flip_horizontal = false
+flip_vertical = false
+rotate_deg = 0
+monochrome = false
+
+[processing]
+mode = "binocular_mediapipe"
+width = 640
+height = 480
+target_fps = 0.0        # 0 = event-driven on every new camera frame
+refine_on_full_res = true
+landmark_interval = 1
+model_path = "models/face_landmarker.task"
+min_face_detection_confidence = 0.5
+min_face_presence_confidence = 0.5
+min_tracking_confidence = 0.5
+use_blendshapes = false
+delegate = "cpu"
+pupil_backend = "hybrid"
+pupil_roi_width = 40
+glint_suppression = true
+clahe_clip_limit = 2.0
+kernel_accelerator = "auto"
+
+[gaze]
+head_pose_compensation = true
+head_comp_gain_x = 1.0
+head_comp_gain_y = 1.0
+eyeball_radius_mm = 12.5
+inter_canthal_width_mm = 30.0
+neutral_offset_u = 0.0
+neutral_offset_v = 0.04
+filter_type = "one_euro"
+one_euro_min_cutoff = 1.2
+one_euro_beta = 0.04
+one_euro_d_cutoff = 1.0
+
+[events]
+ear_close_ratio = 0.62
+ear_open_ratio = 0.76
+ear_abs_close = 0.17
+ear_abs_open = 0.21
+min_blink_ms = 55.0
+long_blink_ms = 550.0
+double_blink_window_ms = 450.0
+occlusion_confidence_threshold = 0.25
+occlusion_hold_frames = 3
+fixation_dispersion_deg = 1.8
+fixation_min_duration_ms = 160.0
+
+[transport]
+stdout_jsonl = false
+udp_host = "127.0.0.1"
+udp_port = 5555
+
+[display]
+show_preview = true
+mirror_preview = true
+show_landmarks = true
+show_pupil_roi = false
+show_gaze_vector = true
+show_metrics = true

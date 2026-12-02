@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eyetrack"
+version = "0.1.0"
+description = "Lightweight real-time modular eye-tracking system for desktop and embedded Linux (UNO Q)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python>=4.8",
+    "mediapipe>=0.10.14",
+]
+
+[project.optional-dependencies]
+serial = ["pyserial>=3.5"]
+yaml = ["pyyaml>=6.0"]
+dev = ["pytest>=7.0", "ruff>=0.4"]
+
+[project.scripts]
+eyetrack = "eyetrack.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

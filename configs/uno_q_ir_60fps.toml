@@ -1,0 +1,56 @@
+# Future deployment configuration for Arduino UNO Q:
+#   Qualcomm Dragonwing QRB2210 (quad-core ARM Cortex-A53, Debian Linux)
+#   60-120 FPS monochrome/IR camera + optional STM32U585 Zephyr UART bridge
+
+[camera]
+source = 0
+backend = "v4l2"
+pixel_format = "GREY"
+width = 640
+height = 480
+fps = 90.0
+acquisition_fps = 0.0
+buffer_size = 1
+monochrome = true
+
+[processing]
+mode = "binocular_mediapipe"
+# Downscale FaceLandmarker input for Cortex-A53 efficiency while keeping 640x480 eye ROIs
+width = 320
+height = 240
+target_fps = 60.0
+refine_on_full_res = true
+landmark_interval = 2
+model_path = "models/face_landmarker.task"
+use_blendshapes = false
+delegate = "cpu"
+pupil_backend = "hybrid"
+pupil_roi_width = 36
+glint_suppression = true
+clahe_clip_limit = 2.0
+kernel_accelerator = "auto"
+
+[gaze]
+head_pose_compensation = true
+filter_type = "one_euro"
+one_euro_min_cutoff = 1.4
+one_euro_beta = 0.05
+
+[events]
+ear_close_ratio = 0.62
+ear_open_ratio = 0.76
+min_blink_ms = 55.0
+long_blink_ms = 550.0
+double_blink_window_ms = 450.0
+
+[transport]
+stdout_jsonl = false
+udp_host = "192.168.1.10"
+udp_port = 5555
+# Optional UART link from QRB2210 Linux processor to STM32U585 Zephyr MCU:
+# serial_port = "/dev/ttyHS1"
+# serial_baud = 115200
+# serial_binary = true
+
+[display]
+show_preview = false
