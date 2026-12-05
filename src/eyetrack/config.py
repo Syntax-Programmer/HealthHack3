@@ -9,10 +9,27 @@ import tomllib
 from typing import Any, Literal
 
 
+CAMERA_BACKENDS = (
+    "auto",           # infer from `source` (index -> webcam, IP/URL -> network camera, path -> video)
+    "native",         # local webcam via this OS's best API (V4L2 / AVFoundation / DSHOW+MSMF)
+    "v4l2",           # Linux V4L2 (falls back to the native API on macOS/Windows)
+    "avfoundation",   # macOS
+    "dshow",          # Windows DirectShow
+    "msmf",           # Windows Media Foundation
+    "any",            # let OpenCV choose
+    "esp32",          # ESP32-CAM: `source` is an IP/host or URL; streams http://<ip>:81/stream
+    "mjpeg",          # any HTTP multipart MJPEG stream URL
+    "http_snapshot",  # poll a single-JPEG URL (ESP32 /capture) at `fps`
+    "url",            # RTSP / other network stream opened by OpenCV FFMPEG
+    "video",          # video file
+    "synthetic",      # built-in synthetic eye generator
+)
+
+
 @dataclass(slots=True)
 class CameraConfig:
     source: int | str = 0
-    backend: Literal["v4l2", "any", "video", "synthetic"] = "v4l2"
+    backend: str = "auto"
     pixel_format: str = "MJPG"
     width: int = 640
     height: int = 480
@@ -23,6 +40,12 @@ class CameraConfig:
     flip_vertical: bool = False
     rotate_deg: int = 0
     monochrome: bool = False
+    # Network cameras (ESP32 / MJPEG / snapshot / RTSP)
+    network_timeout_s: float = 5.0
+    reconnect: bool = True
+    reconnect_delay_s: float = 1.0
+    # Stop the run if no frame arrives for this long (0 = wait forever)
+    stall_timeout_s: float = 10.0
 
 
 @dataclass(slots=True)
@@ -149,6 +172,14 @@ def config_from_dict(raw: dict[str, Any]) -> TrackerConfig:
 
 
 def validate_config(cfg: TrackerConfig) -> None:
+    if cfg.camera.backend not in CAMERA_BACKENDS:
+        raise ValueError(
+            f"camera.backend must be one of {list(CAMERA_BACKENDS)}, got {cfg.camera.backend!r}"
+        )
+    if cfg.camera.network_timeout_s <= 0:
+        raise ValueError("camera.network_timeout_s must be > 0")
+    if cfg.camera.reconnect_delay_s < 0 or cfg.camera.stall_timeout_s < 0:
+        raise ValueError("camera.reconnect_delay_s and camera.stall_timeout_s must be >= 0")
     if cfg.camera.width <= 0 or cfg.camera.height <= 0:
         raise ValueError("Camera resolution must be positive")
     if cfg.camera.rotate_deg not in (0, 90, 180, 270):

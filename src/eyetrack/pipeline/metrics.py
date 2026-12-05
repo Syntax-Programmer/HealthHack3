@@ -3,22 +3,68 @@
 from __future__ import annotations
 
 from collections import deque
-import resource
+import sys
 import time
 from typing import Any
 
 import numpy as np
 
 
+def _windows_working_set_mb() -> float:
+    import ctypes
+    from ctypes import wintypes
+
+    class _ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = _ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_ProcessMemoryCounters),
+        wintypes.DWORD,
+    ]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    if not psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return 0.0
+    return counters.WorkingSetSize / (1024.0 * 1024.0)
+
+
 def current_rss_mb() -> float:
-    """Return current resident set size in MiB on Linux without external dependencies."""
+    """Return resident memory in MiB on Linux, macOS, and Windows without extra dependencies.
+
+    Linux and Windows report the current value; macOS reports the peak (ru_maxrss).
+    """
     try:
-        with open("/proc/self/statm", encoding="utf-8") as fh:
-            pages = int(fh.read().split()[1])
-        return pages * 4096.0 / (1024.0 * 1024.0)
-    except OSError:
-        # Fallback to resource.getrusage (ru_maxrss is KiB on Linux)
-        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        if sys.platform.startswith("linux"):
+            import os
+
+            with open("/proc/self/statm", encoding="utf-8") as fh:
+                pages = int(fh.read().split()[1])
+            return pages * os.sysconf("SC_PAGE_SIZE") / (1024.0 * 1024.0)
+        if sys.platform.startswith("win"):
+            return _windows_working_set_mb()
+        import resource  # Unix-only module
+
+        maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # ru_maxrss is bytes on macOS and KiB on other Unixes
+        return maxrss / (1024.0 * 1024.0) if sys.platform == "darwin" else maxrss / 1024.0
+    except (OSError, ValueError, AttributeError, ImportError):
+        return 0.0
 
 
 class RollingMetrics:

@@ -20,7 +20,7 @@ This document defines the software architecture for the real-time eye-tracking p
 
 ```mermaid
 flowchart LR
-    CAM["CameraSource<br/>(V4L2 / Video / Synthetic)"] --> THR["AsyncCaptureRunner<br/>(drains V4L2, paces acq_fps)"]
+    CAM["CameraSource<br/>(Webcam V4L2/AVFoundation/DSHOW · ESP32 MJPEG · Video · Synthetic)"] --> THR["AsyncCaptureRunner<br/>(drains camera buffers, paces acq_fps)"]
     THR --> SLOT["LatestFrameSlot<br/>(1-slot drop-stale buffer)"]
     SLOT --> PREP["prepare_processing_frame<br/>(proc_res + native_gray)"]
     PREP -->|binocular_mediapipe| MP["MediaPipeFaceTracker<br/>(every landmark_interval frames)"]
@@ -65,3 +65,22 @@ The Arduino UNO Q integrates two distinct compute domains:
 ### ARMv8 NEON Optimization Path
 
 Hot inner loops (Timm & Barth gradient dot-product kernel) are isolated behind `VisionKernelBackend` in `src/eyetrack/accelerators/backend.py`. See `src/eyetrack/accelerators/neon_abi.md` for the C ABI (`eyetrack_timm_barth_f32`) to compile `libeyetrack_neon.so` with `-march=armv8-a+simd` for drop-in `ctypes` acceleration without modifying upstream pipeline modules.
+
+## Camera Sources (cross-platform)
+
+`eyetrack.capture.factory.build_camera_source()` picks the source from `camera.backend`
+(`"auto"` infers it from `camera.source`):
+
+| Source | Backend | Implementation |
+|---|---|---|
+| Webcam index `0` / `/dev/video0` | `native` (or `v4l2`, `avfoundation`, `dshow`, `msmf`, `any`) | `webcam.LocalCameraSource` — tries V4L2 on Linux, AVFoundation on macOS, DirectShow → Media Foundation on Windows, then `CAP_ANY`. A `v4l2` config on macOS/Windows falls back to that OS's API. |
+| ESP32 address `192.168.4.1` / `esp32cam.local` | `esp32` | `network.MjpegHttpSource` on `http://<ip>:81/stream` |
+| Any HTTP MJPEG URL | `mjpeg` | `network.MjpegHttpSource` — stdlib HTTP + `MjpegStreamParser` (Content-Length, falling back to JPEG SOI/EOI markers); decodes only the newest frame per read |
+| JPEG snapshot URL (`/capture`, `*.jpg`) | `http_snapshot` | `network.HttpSnapshotSource`, polled at `camera.fps` |
+| `rtsp://`, `udp://` … | `url` | `LocalCameraSource` via OpenCV FFMPEG |
+| Video file / `synthetic` | `video` / `synthetic` | unchanged |
+
+Network sources reconnect after WiFi drops or ESP32 reboots (`camera.reconnect`,
+`camera.reconnect_delay_s`). The engine keeps waiting through reconnects and stops only if no
+frame arrives for `camera.stall_timeout_s` (0 = never). `eyetrack.capture.fake_esp32` /
+`scripts/fake_esp32_cam.py` imitate an ESP32-CAM for testing without hardware.

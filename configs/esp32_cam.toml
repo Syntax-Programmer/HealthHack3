@@ -1,0 +1,59 @@
+# ESP32-CAM (OV2640 / OV3660 / OV5640) streaming over WiFi.
+#
+# Works with the Arduino "CameraWebServer" example and most ESP32-CAM firmwares:
+#   stream:   http://<esp32-ip>:81/stream   (multipart MJPEG)
+#   snapshot: http://<esp32-ip>/capture     (single JPEG)
+#
+# Set `source` to the ESP32's IP (shown on its Serial Monitor at boot). A bare IP or
+# `esp32cam.local` expands to http://<ip>:81/stream. Or override from the command line:
+#   python scripts/run_tracker.py --config configs/esp32_cam.toml --source 192.168.1.50 --preview
+#
+# Resolution / JPEG quality are set on the ESP32 itself (firmware or its web UI); the
+# tracker uses whatever size arrives. VGA (640x480) with quality 10-12 is a good start.
+# NOTE: the ESP32 serves only ONE stream client at a time; close any browser tab viewing it.
+
+[camera]
+source = "192.168.4.1"      # ESP32 SoftAP default; change to your module's IP
+backend = "esp32"           # use "http_snapshot" if your firmware only exposes /capture
+width = 640                 # expected frame size (informational for network cameras)
+height = 480
+fps = 20.0                  # only used to pace http_snapshot polling
+acquisition_fps = 0.0
+monochrome = false
+flip_horizontal = false     # ESP32-CAM boards are often mounted rotated/flipped
+flip_vertical = false
+rotate_deg = 0
+network_timeout_s = 5.0
+reconnect = true            # survive WiFi drops / ESP32 reboots
+reconnect_delay_s = 1.0
+stall_timeout_s = 30.0      # give up after 30s with no frames (0 = wait forever)
+
+[processing]
+# Face in view -> binocular_mediapipe. Camera on glasses close to one eye -> wearable_monocular.
+mode = "binocular_mediapipe"
+width = 640
+height = 480
+target_fps = 0.0
+refine_on_full_res = true
+landmark_interval = 1
+model_path = "models/face_landmarker.task"
+pupil_backend = "hybrid"
+pupil_roi_width = 40
+glint_suppression = true
+# ESP32 JPEG compression is noisier than USB webcams; slightly stronger contrast helps
+clahe_clip_limit = 2.5
+kernel_accelerator = "auto"
+
+[gaze]
+head_pose_compensation = true
+filter_type = "one_euro"
+# WiFi jitter -> a little more smoothing than the USB webcam default
+one_euro_min_cutoff = 1.0
+one_euro_beta = 0.03
+
+[transport]
+stdout_jsonl = false
+
+[display]
+show_preview = true
+mirror_preview = true

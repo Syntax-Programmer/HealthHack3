@@ -17,7 +17,8 @@ Modular, low-latency, hardware-portable eye-tracking perception system designed 
 
 ```text
 ├── configs/
-│   ├── default_webcam.toml       # /dev/video0 640x480 MJPG laptop webcam config
+│   ├── default_webcam.toml       # Laptop/USB webcam 640x480 MJPG (Linux, macOS, Windows)
+│   ├── esp32_cam.toml            # ESP32-CAM WiFi MJPEG stream config
 │   ├── uno_q_ir_60fps.toml       # UNO Q QRB2210 60-120 FPS IR/mono config
 │   └── wearable_monocular.toml   # Close-up spectacle camera classical-CV config
 ├── docs/
@@ -28,9 +29,10 @@ Modular, low-latency, hardware-portable eye-tracking perception system designed 
 │   ├── run_tracker.py            # Live tracking launcher
 │   ├── benchmark_camera.py       # Capture & per-stage CV latency benchmark
 │   ├── calibrate_screen.py       # 5/9-point screen calibration tool
-│   └── udp_receiver.py           # Minimal host-side UDP GazePacket listener
+│   ├── udp_receiver.py           # Minimal host-side UDP GazePacket listener
+│   └── fake_esp32_cam.py         # Local fake ESP32-CAM (MJPEG /stream, JPEG /capture) for testing
 ├── src/eyetrack/
-│   ├── capture/                  # CameraSource, V4L2/MJPG reader, LatestFrameSlot, SyntheticEyeSource
+│   ├── capture/                  # Cross-platform webcam, ESP32/MJPEG/snapshot network sources, LatestFrameSlot, synthetic
 │   ├── vision/                   # Preprocess, MediaPipe wrapper, HybridPupilLocalizer, Wearable, HeadPose
 │   ├── gaze/                     # GazeEstimator, OneEuro/Kalman/EMA filters, Blink/Fixation, Calibration
 │   ├── transport/                # JSONL, UDP, TCP, Serial sinks
@@ -42,18 +44,55 @@ Modular, low-latency, hardware-portable eye-tracking perception system designed 
 
 ## Quick Start
 
-Activate the project virtual environment (or any Python >= 3.11 environment with `opencv-python`, `mediapipe`, `numpy`):
+Runs on **Linux, macOS, and Windows** (Python >= 3.11). Create a virtual environment and install:
 
 ```bash
-source Modules/Camera/.venv/bin/activate
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
 ```
 
-### 1. Run Live Tracking (`/dev/video0`)
+```powershell
+# Windows (PowerShell)
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e .
+```
+
+The helper scripts in `scripts/` work on every OS without setting `PYTHONPATH`.
+
+### 1. Run Live Tracking (laptop / USB webcam)
 
 ```bash
-PYTHONPATH=src python -m eyetrack run --config configs/default_webcam.toml --preview
-# Or via helper script:
-python scripts/run_tracker.py --config configs/default_webcam.toml --preview --udp 127.0.0.1:5555
+python scripts/run_tracker.py --config configs/default_webcam.toml --preview
+# Another camera: --source 1      Stream gaze over UDP: --udp 127.0.0.1:5555
+```
+
+`backend = "auto"` uses V4L2 on Linux, AVFoundation on macOS, and DirectShow/Media Foundation on Windows.
+
+- **macOS:** allow Camera access for the app you run it from (System Settings → Privacy & Security → Camera), then fully restart that app. Without it macOS refuses the camera or kills the process (exit code 137).
+- **Windows:** Settings → Privacy & security → Camera → *Let desktop apps access your camera*; close Teams/Zoom if they hold the camera.
+- **Linux:** your user needs access to `/dev/video*` (usually the `video` group).
+
+### 1b. Run with an ESP32-CAM module (WiFi)
+
+Flash the ESP32-CAM with the Arduino **CameraWebServer** example (or any firmware exposing an MJPEG stream), connect it to the same network, and read its IP from the Serial Monitor:
+
+```bash
+python scripts/run_tracker.py --config configs/esp32_cam.toml --source 192.168.1.50 --preview
+```
+
+`--source` accepts a bare IP / `esp32cam.local` (→ `http://<ip>:81/stream`), a full MJPEG URL (`http://<ip>:81/stream`), a snapshot URL (`http://<ip>/capture`, polled), or `rtsp://…`. The stream reconnects automatically after WiFi drops or ESP32 reboots. The ESP32 serves only **one** stream client, so close any browser tab showing it. Set resolution (VGA 640×480 recommended) on the ESP32 itself.
+
+No hardware yet? Run a fake ESP32-CAM locally (synthetic frames, or `--webcam 0` to re-stream your laptop camera):
+
+```bash
+python scripts/fake_esp32_cam.py --webcam 0
+```
+
+```bash
+python scripts/run_tracker.py --config configs/esp32_cam.toml --source http://127.0.0.1:8081/stream --preview
 ```
 
 Controls inside the preview window:
@@ -71,8 +110,11 @@ python scripts/run_tracker.py --config configs/default_webcam.toml --preview --c
 ### 3. Benchmark Camera & Pipeline Latency
 
 ```bash
-# Measure raw hardware acquisition throughput on /dev/video0:
+# Measure raw hardware acquisition throughput on the default webcam:
 python scripts/benchmark_camera.py --config configs/default_webcam.toml --capture-only --frames 150
+
+# Measure ESP32-CAM WiFi throughput:
+python scripts/benchmark_camera.py --config configs/esp32_cam.toml --source 192.168.1.50 --capture-only --frames 150
 
 # Measure end-to-end CV pipeline latency:
 python scripts/benchmark_camera.py --config configs/default_webcam.toml --frames 150

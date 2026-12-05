@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 import time
 from typing import Iterator
@@ -9,9 +10,7 @@ from typing import Iterator
 import numpy as np
 
 from eyetrack.capture.base import AsyncCaptureRunner, CameraSource
-from eyetrack.capture.synthetic import SyntheticEyeSource
-from eyetrack.capture.v4l2_camera import OpenCVCameraSource
-from eyetrack.capture.video_file import VideoFileSource
+from eyetrack.capture.factory import build_camera_source
 from eyetrack.config import TrackerConfig
 from eyetrack.contracts import (
     EyeObservation,
@@ -32,21 +31,9 @@ from eyetrack.vision.preprocess import prepare_processing_frame
 from eyetrack.vision.pupil import HybridPupilLocalizer
 from eyetrack.vision.wearable_eye import WearableMonocularEyeDetector
 
+logger = logging.getLogger(__name__)
 
-def build_camera_source(cfg: TrackerConfig) -> CameraSource:
-    """Create the appropriate CameraSource from TrackerConfig."""
-    backend = cfg.camera.backend
-    if backend == "synthetic" or str(cfg.camera.source) == "synthetic":
-        return SyntheticEyeSource(
-            width=cfg.camera.width,
-            height=cfg.camera.height,
-            fps=cfg.camera.fps if cfg.camera.fps > 0 else 60.0,
-            monochrome=cfg.camera.monochrome,
-            pace=True,
-        )
-    if backend == "video":
-        return VideoFileSource(cfg.camera, loop=False, pace_to_fps=True)
-    return OpenCVCameraSource(cfg.camera)
+__all__ = ["EyeTrackingEngine", "build_camera_source"]
 
 
 class EyeTrackingEngine:
@@ -345,6 +332,8 @@ class EyeTrackingEngine:
         last_seq = 0
         last_proc_ns = 0
         yielded = 0
+        stall_timeout_s = float(self._cfg.camera.stall_timeout_s)
+        last_frame_mono = time.monotonic()
 
         try:
             while max_frames <= 0 or yielded < max_frames:
@@ -359,8 +348,18 @@ class EyeTrackingEngine:
                     frame_pkt = runner.slot.wait_next(last_seq, timeout_s=timeout_s)
 
                 if frame_pkt is None:
-                    break
+                    if runner.slot.closed:
+                        break  # end of file / synthetic source finished
+                    stalled_s = time.monotonic() - last_frame_mono
+                    if stall_timeout_s > 0 and stalled_s > stall_timeout_s:
+                        logger.warning(
+                            "No camera frames for %.1fs (camera.stall_timeout_s); stopping",
+                            stalled_s,
+                        )
+                        break
+                    continue  # network camera reconnecting or slow first frame
 
+                last_frame_mono = time.monotonic()
                 last_seq = frame_pkt.seq
                 last_proc_ns = time.monotonic_ns()
                 result = self.process_frame(frame_pkt, publish=True)

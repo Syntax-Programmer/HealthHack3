@@ -24,9 +24,17 @@ def main() -> int:
     parser.add_argument("--frames", type=int, default=100)
     parser.add_argument("--capture-only", action="store_true", help="Measure raw camera FPS without CV")
     parser.add_argument("--synthetic", action="store_true", help="Use synthetic camera source")
+    parser.add_argument(
+        "--source",
+        default=None,
+        help="Camera source override: index, ESP32 address, stream URL, or video file (auto-detected)",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config) if Path(args.config).exists() else TrackerConfig()
+    if args.source is not None:
+        cfg.camera.source = int(args.source) if args.source.isdigit() else args.source
+        cfg.camera.backend = "auto"
     if args.synthetic:
         cfg.camera.backend = "synthetic"
         cfg.camera.source = "synthetic"

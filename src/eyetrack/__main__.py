@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 import sys
 import time
 
 import cv2
 
-from eyetrack.config import TrackerConfig, load_config
+from eyetrack.config import CAMERA_BACKENDS, TrackerConfig, load_config, validate_config
 from eyetrack.pipeline.engine import EyeTrackingEngine
 from eyetrack.ui.calibration_ui import run_interactive_calibration
 from eyetrack.ui.overlay import draw_tracking_overlay
@@ -31,7 +32,21 @@ def _build_parser() -> argparse.ArgumentParser:
             default="configs/default_webcam.toml",
             help="Path to .toml, .json, or .yaml config file",
         )
-        p.add_argument("--source", type=str, default=None, help="Override camera source (0, /dev/video0, video, synthetic)")
+        p.add_argument(
+            "--source",
+            type=str,
+            default=None,
+            help=(
+                "Override camera source: webcam index (0), ESP32 address (192.168.4.1), "
+                "stream URL (http://ip:81/stream, rtsp://...), video file, or 'synthetic'"
+            ),
+        )
+        p.add_argument(
+            "--backend",
+            choices=list(CAMERA_BACKENDS),
+            default=None,
+            help="Override camera backend (default with --source: auto-detect)",
+        )
         p.add_argument("--cam-width", type=int, default=None, help="Override capture width")
         p.add_argument("--cam-height", type=int, default=None, help="Override capture height")
         p.add_argument("--cam-fps", type=float, default=None, help="Override camera requested FPS")
@@ -71,8 +86,10 @@ def _build_parser() -> argparse.ArgumentParser:
 def _apply_overrides(cfg: TrackerConfig, args: argparse.Namespace) -> TrackerConfig:
     if args.source is not None:
         cfg.camera.source = int(args.source) if args.source.isdigit() else args.source
-        if args.source == "synthetic":
-            cfg.camera.backend = "synthetic"
+        # A new source on the command line is auto-detected unless --backend says otherwise
+        cfg.camera.backend = "auto"
+    if args.backend is not None:
+        cfg.camera.backend = args.backend
     if args.cam_width is not None:
         cfg.camera.width = args.cam_width
     if args.cam_height is not None:
@@ -166,11 +183,13 @@ def _cmd_calibrate(cfg: TrackerConfig, args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="[eyetrack] %(levelname)s %(message)s")
     parser = _build_parser()
     args = parser.parse_args(argv)
     cfg_path = Path(args.config)
     cfg = load_config(cfg_path) if cfg_path.exists() else TrackerConfig()
     cfg = _apply_overrides(cfg, args)
+    validate_config(cfg)
 
     if args.command == "run":
         return _cmd_run(cfg, args)

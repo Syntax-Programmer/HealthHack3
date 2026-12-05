@@ -1,9 +1,10 @@
-# Default configuration for laptop development hardware:
+# Default configuration for laptop development hardware (Linux, macOS, Windows):
 #   HP True Vision FHD (/dev/video0), MJPG, 640x480 (~19.8 FPS measured, 30 FPS requested)
+#   backend = "auto" picks V4L2 on Linux, AVFoundation on macOS, DirectShow/MSMF on Windows.
 
 [camera]
 source = 0
-backend = "v4l2"
+backend = "auto"
 pixel_format = "MJPG"
 width = 640
 height = 480

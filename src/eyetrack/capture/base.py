@@ -123,6 +123,11 @@ class LatestFrameSlot:
             return self._latest
 
     @property
+    def closed(self) -> bool:
+        with self._cond:
+            return self._closed
+
+    @property
     def stats(self) -> tuple[int, int]:
         with self._cond:
             return self._published_count, self._dropped_count
